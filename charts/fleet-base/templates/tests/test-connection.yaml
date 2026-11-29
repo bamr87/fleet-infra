@@ -1,0 +1,44 @@
+# `helm test <release>` runs this pod once: it fetches / through the Service, so
+# it passes only when the Deployment is serving behind it (FINFRA-010). It reuses
+# the chart's image (busybox wget is in the alpine base) and its hardened
+# securityContext, so it runs wherever the placeholder does.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ .Chart.Name }}-test-connection
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: {{ .Chart.Name }}-test
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  {{- with .Values.podSecurityContext }}
+  securityContext:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  containers:
+    - name: wget
+      image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+      # A few tries, because a Service's DNS name can lag its creation by a moment
+      # on a fresh cluster; a Service that never answers still fails in ~30s.
+      command:
+        - sh
+        - -c
+        - |
+          url="http://{{ .Chart.Name }}.{{ .Values.namespace }}.svc:{{ .Values.service.port }}/"
+          for i in 1 2 3 4 5 6; do
+            wget -q -O /dev/null -T 5 "$url" && { echo "ok: $url"; exit 0; }
+            sleep 5
+          done
+          echo "no answer from $url"
+          exit 1
+      {{- with .Values.resources }}
+      resources:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.securityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

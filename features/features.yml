@@ -99,11 +99,13 @@ features:
   - id: FINFRA-010
     title: "Ephemeral k3d smoke install of every chart in CI"
     description: "A CI job starts a throwaway k3s-in-docker cluster, installs each chart with --wait, and runs helm test, so a chart that renders but cannot start fails the PR. Issue #20."
-    implemented: false
-    status: planned
+    implemented: true
+    status: shipped
     prd: [FR8]
     surface: infra
-    docs: PRD.md
+    docs: README.md
+    link: .github/workflows/smoke.yml
+    tests: [.github/workflows/smoke.yml, charts/fleet-base/templates/tests/test-connection.yaml]
     tags: [phase-2, deep-dive]
     date: 2026-11-26
   - id: FINFRA-011
