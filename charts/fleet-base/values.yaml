@@ -13,6 +13,12 @@ image:
 replicas: 1
 containerPort: 8080
 
+# The ClusterIP Service in front of the Deployment (templates/service.yaml). It
+# targets the named port `http`, so it follows containerPort. `helm test` fetches
+# through it (templates/tests/test-connection.yaml).
+service:
+  port: 80
+
 resources:
   requests:
     cpu: 10m
