@@ -49,7 +49,7 @@ The placeholder runs `nginxinc/nginx-unprivileged` instead of the stock `nginx` 
 
 ## Smoke test
 
-`helm lint` and `helm template` prove a chart renders, not that it starts. The `smoke` job in `.github/workflows/smoke.yml` (FINFRA-010) does that on every pull request that touches `charts/**`. It creates a throwaway k3s cluster in Docker with [k3d](https://k3d.io), installs every directory under `charts/` with `helm install --wait --timeout 3m`, and runs each release's `helm test`. It then shows that a broken chart fails: `fleet-base` installed with `--set containerPort=9999` never becomes ready, and `helm install --wait` must exit non-zero. The job needs no secret and no cloud. To run the same steps locally, with Docker, k3d, Helm and kubectl:
+`helm lint` and `helm template` prove a chart renders, not that it starts. The `smoke` job in `.github/workflows/smoke.yml` (FINFRA-010) does that on every pull request that touches `charts/**`. It creates a throwaway k3s cluster in Docker with [k3d](https://k3d.io), installs every directory under `charts/` with `helm install --wait --timeout 3m`, and runs each release's `helm test`. It then shows that a broken chart fails: `fleet-base` installed with `--set containerPort=9999` never becomes ready, so `helm install --wait` must exit non-zero and the Deployment must still be unavailable afterwards. The job needs no secret and no cloud. To run the same steps locally, with Docker, k3d, Helm and kubectl:
 
 ```bash
 k3d cluster create smoke --wait

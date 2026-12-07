@@ -69,7 +69,9 @@ jobs:
 
       # The negative case: the probes follow the named port `http`, so moving
       # containerPort off nginx's 8080 leaves the pod never ready. `--wait` must turn
-      # that into a failed install, or this job proves nothing.
+      # that into a failed install, or this job proves nothing. Any other helm error
+      # would also fail the install, so the step then checks the cause: the broken
+      # Deployment is in the cluster and, given 30s more, is still not available.
       - name: A chart that cannot become ready fails the install
         if: hashFiles('charts/fleet-base/Chart.yaml') != ''
         run: |
@@ -79,7 +81,16 @@ jobs:
             echo "::error::helm install --wait succeeded with containerPort=9999; the smoke test cannot catch a pod that never becomes ready"
             exit 1
           fi
-          echo "helm install --wait failed with containerPort=9999, as it must"
+          port="$(kubectl -n fleet-apps get deployment fleet-base -o jsonpath='{.spec.template.spec.containers[0].ports[0].containerPort}')"
+          if [[ $port != 9999 ]]; then
+            echo "::error::helm install failed, but Deployment fleet-apps/fleet-base has containerPort '${port}', not 9999: the install failed for another reason"
+            exit 1
+          fi
+          if kubectl -n fleet-apps wait --for=condition=Available deployment/fleet-base --timeout=30s; then
+            echo "::error::helm install failed, but the Deployment became available: the install failed for another reason"
+            exit 1
+          fi
+          echo "helm install --wait failed with containerPort=9999 because the Deployment never became available, as it must"
 
       - name: Cluster state on failure
         if: failure()
