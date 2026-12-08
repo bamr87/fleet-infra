@@ -47,17 +47,32 @@ On a cluster, `helm install fleet-base charts/fleet-base` creates the `fleet-app
 
 The placeholder runs `nginxinc/nginx-unprivileged` instead of the stock `nginx` image. It listens on 8080 and runs as uid 101, with its pid file and temp paths in `/tmp`, so it starts under the chart's hardened defaults: non-root, no privilege escalation, every capability dropped, the `RuntimeDefault` seccomp profile, and a read-only root filesystem with an `emptyDir` at `/tmp`. Stock nginx starts as root to bind port 80 and to switch to its worker user, so it cannot start under those settings.
 
+## Smoke test
+
+`helm lint` and `helm template` prove a chart renders, not that it starts. The `smoke` job in `.github/workflows/smoke.yml` (FINFRA-010) does that on every pull request that touches `charts/**`. It creates a throwaway k3s cluster in Docker with [k3d](https://k3d.io), installs every directory under `charts/` with `helm install --wait --timeout 3m`, and runs each release's `helm test`. It then shows that a broken chart fails: `fleet-base` installed with `--set containerPort=9999` never becomes ready, so `helm install --wait` must exit non-zero and the Deployment must still be unavailable afterwards. The job needs no secret and no cloud. To run the same steps locally, with Docker, k3d, Helm and kubectl:
+
+```bash
+k3d cluster create smoke --wait
+kubectl -n kube-system rollout status deployment/coredns --timeout 3m
+helm install fleet-base charts/fleet-base --wait --timeout 3m
+helm test fleet-base   # expect "Phase: Succeeded"
+kubectl -n fleet-apps logs fleet-base-test-connection   # the test pod lives in the chart's namespace, so `helm test --logs` cannot find it
+k3d cluster delete smoke
+```
+
+`fleet-base` adds a ClusterIP `Service` (port `service.port`, default 80, targeting the named port `http`) and a `helm.sh/hook: test` pod, `templates/tests/test-connection.yaml`. The pod fetches `/` through the Service with the chart's own image and hardened securityContext.
+
 ## Layout
 
 | Path | What it is |
 | --- | --- |
 | `main.tf` | Terraform root module: the `cluster_name` variable (validated as an RFC 1123 label), the namespace list (the source of truth for namespace names), and their outputs |
 | `tests/` | `main.tftest.hcl`: native `terraform test` runs, all plan-only, for the defaults, the `cluster_name` validation and the chart's namespace |
-| `charts/fleet-base/` | Base Helm chart (FINFRA-002); `values.yaml` holds every setting (`namespace`, `createNamespace`, `image`, `replicas`, `containerPort`, `resources`, the probes and the security contexts), `templates/namespace.yaml` renders the Namespace, and `templates/deployment.yaml` renders the hardened placeholder nginx Deployment |
+| `charts/fleet-base/` | Base Helm chart (FINFRA-002); `values.yaml` holds every setting (`namespace`, `createNamespace`, `image`, `replicas`, `containerPort`, `service`, `resources`, the probes and the security contexts), `templates/namespace.yaml` renders the Namespace, `templates/deployment.yaml` the hardened placeholder nginx Deployment, `templates/service.yaml` its ClusterIP Service, and `templates/tests/test-connection.yaml` the `helm test` pod |
 | `features/features.yml`, `PRD.md` | Feature catalog (`FINFRA-NNN`) and requirements/roadmap |
 | `docs/` | Constitution, amendments and ADRs; [docs/README.md](docs/README.md) indexes every document in the repo |
 | `tools/docs_index.py` | Regenerates the index span in `docs/README.md` (`python3 tools/docs_index.py --write`; `--check` exits 1 when it is stale). Vendored from the hub; change it there first |
-| `.github/workflows/` | `ci.yml` (the fleet standard gate, the Helm `build` job and the `terraform` job: fmt, init, validate, test), `conformance.yml` (the hub's Universal Project Standard checker, advisory), `markdown-oneline.yml` (one paragraph per line; fixes the PR branch itself), `pr-review.yml` (one sticky comment summarising failing CI on a PR), `claude.yml` (`@claude` handler), `evolve.yml` (the `evolve` lane, calling the hub's `ai-lane.yml@v2`) |
+| `.github/workflows/` | `ci.yml` (the fleet standard gate, the Helm `build` job and the `terraform` job: fmt, init, validate, test), `smoke.yml` (the k3d install and `helm test` of every chart, on PRs touching `charts/**`), `conformance.yml` (the hub's Universal Project Standard checker, advisory), `markdown-oneline.yml` (one paragraph per line; fixes the PR branch itself), `pr-review.yml` (one sticky comment summarising failing CI on a PR), `claude.yml` (`@claude` handler), `evolve.yml` (the `evolve` lane, calling the hub's `ai-lane.yml@v2`) |
 | `tools/unwrap-prose.py` | The unwrapper `markdown-oneline.yml` runs; fix locally with `python3 tools/unwrap-prose.py --write`. Vendored from the hub |
 
 ## How it grows

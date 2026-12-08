@@ -82,7 +82,7 @@ Every user-facing capability has a stable id in the feature catalog [`features/f
 | [FINFRA-007](features/features.yml) | Standard CI gate | shipped | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | NFR1 |
 | [FINFRA-008](features/features.yml) | Missions in constitution §1 | shipped | [`docs/constitution.md`](docs/constitution.md) | §1.1 |
 | [FINFRA-009](features/features.yml) | Rendered-manifest and IaC policy gate in CI | planned | [`PRD.md`](PRD.md) | FR7 |
-| [FINFRA-010](features/features.yml) | Ephemeral k3d smoke install of every chart in CI | planned | [`PRD.md`](PRD.md) | FR8 |
+| [FINFRA-010](features/features.yml) | Ephemeral k3d smoke install of every chart in CI | shipped | [`.github/workflows/smoke.yml`](.github/workflows/smoke.yml) · [`README.md`](README.md) | FR8 |
 | [FINFRA-011](features/features.yml) | Namespace security baseline: restricted Pod Security labels and default-deny NetworkPolicy | planned | [`PRD.md`](PRD.md) | FR9 |
 
 **Requirement → feature trace**

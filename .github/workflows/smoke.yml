@@ -1,0 +1,109 @@
+name: Smoke
+
+# FINFRA-010 (FR8): install every chart on a throwaway k3s-in-docker cluster (k3d),
+# wait for it to become ready, then run its `helm test` hooks. `helm lint` and
+# `helm template` in ci.yml prove a chart renders; this proves it starts and
+# serves. A chart that renders but cannot become ready fails the PR here.
+#
+# Runs only when a chart (or this workflow) changes, needs no secret and no
+# cloud, and the cluster disappears with the runner. Run it locally with the
+# same commands: README.md "Smoke test".
+
+on:
+  pull_request:
+    paths:
+      - "charts/**"
+      - ".github/workflows/smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+
+      # The latest k3d release, checked against the release's own checksums.
+      - name: Install k3d
+        run: |
+          base=https://github.com/k3d-io/k3d/releases/latest/download
+          curl -fsSLo k3d-linux-amd64 "$base/k3d-linux-amd64"
+          curl -fsSLo checksums.txt "$base/checksums.txt"
+          sum="$(awk '$2 ~ /(^|\/)k3d-linux-amd64$/ {print $1}' checksums.txt)"
+          echo "${sum}  k3d-linux-amd64" | sha256sum -c -
+          sudo install -m 0755 k3d-linux-amd64 /usr/local/bin/k3d
+          rm -f k3d-linux-amd64 checksums.txt
+          k3d version
+
+      - name: Create the cluster
+        run: |
+          k3d cluster create smoke --wait --timeout 3m
+          kubectl -n kube-system rollout status deployment/coredns --timeout 3m
+
+      # Every directory under charts/ is installed and tested. The charts pin their
+      # own namespace (metadata.namespace), so no -n: the release record lives in
+      # `default` and the objects, test pods included, where the chart puts them.
+      # That is why there is no `helm test --logs` (it looks for the test pod in the
+      # release's namespace): the failure step below prints every pod's logs.
+      - name: Install and test every chart
+        run: |
+          for dir in charts/*/; do
+            name="$(basename "$dir")"
+            echo "::group::helm install ${name}"
+            helm install "$name" "$dir" --wait --timeout 3m
+            echo "::endgroup::"
+            echo "::group::helm test ${name}"
+            helm test "$name" --timeout 3m
+            echo "::endgroup::"
+          done
+
+      # The negative case: the probes follow the named port `http`, so moving
+      # containerPort off nginx's 8080 leaves the pod never ready. `--wait` must turn
+      # that into a failed install, or this job proves nothing. Any other helm error
+      # would also fail the install, so the step then checks the cause: the broken
+      # Deployment is in the cluster and, given 30s more, is still not available.
+      - name: A chart that cannot become ready fails the install
+        if: hashFiles('charts/fleet-base/Chart.yaml') != ''
+        run: |
+          helm uninstall fleet-base --wait
+          if helm install fleet-base-broken charts/fleet-base --set createNamespace=false \
+               --set containerPort=9999 --wait --timeout 90s; then
+            echo "::error::helm install --wait succeeded with containerPort=9999; the smoke test cannot catch a pod that never becomes ready"
+            exit 1
+          fi
+          port="$(kubectl -n fleet-apps get deployment fleet-base -o jsonpath='{.spec.template.spec.containers[0].ports[0].containerPort}')"
+          if [[ $port != 9999 ]]; then
+            echo "::error::helm install failed, but Deployment fleet-apps/fleet-base has containerPort '${port}', not 9999: the install failed for another reason"
+            exit 1
+          fi
+          if kubectl -n fleet-apps wait --for=condition=Available deployment/fleet-base --timeout=30s; then
+            echo "::error::helm install failed, but the Deployment became available: the install failed for another reason"
+            exit 1
+          fi
+          echo "helm install --wait failed with containerPort=9999 because the Deployment never became available, as it must"
+
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get all -A
+          kubectl get events -A --sort-by=.lastTimestamp | tail -50
+          for ns in $(kubectl get pods -A --no-headers -o custom-columns=NS:.metadata.namespace | sort -u | grep -v '^kube-system$'); do
+            for pod in $(kubectl -n "$ns" get pods -o name); do
+              echo "== ${ns}/${pod} =="
+              kubectl -n "$ns" logs "$pod" --all-containers --tail=50 || true
+            done
+          done
+
+      - name: Delete the cluster
+        if: always()
+        run: k3d cluster delete smoke || true
