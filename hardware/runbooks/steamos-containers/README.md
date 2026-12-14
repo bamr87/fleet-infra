@@ -1,6 +1,8 @@
 # SteamOS containers: Podman as a rootless Docker
 
-How a SteamOS fleet node runs Docker-style containers and Compose stacks without root, without a daemon, and without anything that a SteamOS update erases. First applied to `crosshair-x870e-01` on 28 Nov 2026.
+> How a SteamOS fleet node runs Docker-style containers and Compose stacks without root, without a daemon, and without anything that a SteamOS update erases.
+
+First applied to `crosshair-x870e-01` on 28 Nov 2026.
 
 ## Decision
 

@@ -29,6 +29,8 @@ helm lint charts/fleet-base
 - `.claude/agents/builder.md` — the role the evolve lane runs as
 - `main.tf` — the Terraform root module (the validated `cluster_name` variable, the namespace list that is the source of truth for namespace names, outputs)
 - `tests/main.tftest.hcl` — native `terraform test` runs (plan only, no credentials); CI's `terraform` job runs fmt, init, validate and these tests
+- `hardware/runbooks/` — per-node runbooks for the fleet's physical hosts (`steamos-containers/`: rootless Podman as `docker` on SteamOS), indexed in `docs/README.md`
+- `tools/` — `docs_index.py` (rewrites the `docs/README.md` index with `--write`; `--check` exits 1 when it is stale) and `unwrap-prose.py` (the `markdown-oneline` fixer), both vendored from the hub
 - `charts/fleet-base/` — the base Helm chart (the Namespace, a hardened placeholder Deployment, its ClusterIP Service and a `helm test` pod, every setting in `values.yaml`; CI runs `helm lint` and `helm template` on it, and the smoke job installs and tests it)
 
 ## Conventions
